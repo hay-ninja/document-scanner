@@ -18,6 +18,12 @@ npm install
 npm start
 ```
 
+## Capture styles (Capture card)
+
+- **Simple** (default): there's no auto-detection. Press `Space` to take the picture, then drag a box over the page and press `Enter`.
+  In multi-page mode it goes straight back to scanning after each crop.
+- **Precision**: finds the page and auto-captures with perspective correction. Fix it afterwards with free corners or edge snapping.
+
 ## Modes
 
 | Key | Mode | What it does |
@@ -30,9 +36,8 @@ npm start
 
 - **Filters** (`F`): Magic color (default, keeps pen and highlighter colors), Grayscale, B&W, Original
 - **Rotate** (`R` / `Shift+R`)
-- **Straight box** (default, in the Capture card): the detected page becomes an upright rectangle, a plain crop with no perspective warping. Turn it off to fit the page's 4 corners and correct perspective.
-- **Crop** (`C`): drag a straight box over the original photo (drag edges/corners to fine-tune, inside to move), then `Enter`.
-  Press `M` or click **4 corners** to drag each corner freely instead, for tilted pages. It always opens in Box mode.
+- **Crop** (`C`): **Box** drags a straight box (edges/corners to resize, inside to move, outside to redraw).
+  **Precision** (`M` switches) lets you drag each corner freely for perspective, or drag an edge's middle dot to snap that side straight.
 - **Copy image** (`Ctrl+C`): copies the page as a PNG, ready to paste anywhere. Every page in the multi-page strip and in History has its own Copy button too.
 - **Save** (`Enter`): choose PDF / JPG / PNG. A Save-as dialog opens in **Downloads** by default.
   Multi-page JPG/PNG asks for a folder.

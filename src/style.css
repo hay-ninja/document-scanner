@@ -206,6 +206,8 @@ kbd {
 .panel-card.narrow { width: min(620px, 94vw); }
 .desc { margin: 0; font-size: 13px; color: var(--muted); min-height: 2.8em; }
 .capture-card { justify-content: flex-start; }
+.style-seg button { padding: 6px 10px; }
+.small-desc { min-height: 0; font-size: 12px; }
 
 /* ---------- multi-page pages card ---------- */
 .pages-card { width: min(100%, 1240px); flex: 0 0 auto; padding-bottom: 6px; }
