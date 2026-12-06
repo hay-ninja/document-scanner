@@ -148,6 +148,24 @@ function doFlash() {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const maxDist = (a: Quad, b: Quad) => Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y)));
+/**
+ * Straight-box mode: turn the detected page shape into an upright rectangle whose
+ * left/right edges are the averages of the page's left/right sides (same for top/bottom),
+ * so the scan is a plain crop instead of a perspective-warped quad.
+ */
+function straighten(q: Quad): Quad {
+  if (!settings.straightBox) return q;
+  const [tl, tr, br, bl] = q;
+  const x0 = (tl.x + bl.x) / 2, x1 = (tr.x + br.x) / 2;
+  const y0 = (tl.y + tr.y) / 2, y1 = (bl.y + br.y) / 2;
+  return [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ];
+}
+
 const lerpQuad = (a: Quad, b: Quad, t: number) =>
   a.map((p, i) => ({ x: p.x + (b[i].x - p.x) * t, y: p.y + (b[i].y - p.y) * t })) as Quad;
 
@@ -169,6 +187,7 @@ function syncControls() {
   $<HTMLInputElement>('#warmth').value = String(settings.warmth);
   $<HTMLInputElement>('#autoChk').checked = settings.autoCapture;
   $<HTMLInputElement>('#mergeChk').checked = settings.mergeFrames;
+  $<HTMLInputElement>('#straightChk').checked = settings.straightBox;
   $<HTMLInputElement>('#mirrorChk').checked = settings.mirror;
   mirrorEl.classList.toggle('mirrored', settings.mirror);
   for (const box of $$('.format-chips')) {
@@ -202,6 +221,11 @@ $<HTMLInputElement>('#warmth').addEventListener('input', (e) => {
   settings.warmth = Number((e.target as HTMLInputElement).value);
   applyLight();
   saveSettings();
+});
+$<HTMLInputElement>('#straightChk').addEventListener('change', (e) => {
+  settings.straightBox = (e.target as HTMLInputElement).checked;
+  saveSettings();
+  live.quad = live.raw = live.anchor = null;
 });
 $<HTMLInputElement>('#mergeChk').addEventListener('change', (e) => {
   settings.mergeFrames = (e.target as HTMLInputElement).checked;
@@ -436,7 +460,7 @@ async function detectTick(now: number) {
 function handleDetection(res: DetectResult | null, w: number, h: number) {
   const now = performance.now();
   if (res) {
-    const q = res.corners.map((p) => ({ x: p.x / w, y: p.y / h })) as Quad;
+    const q = straighten(res.corners.map((p) => ({ x: p.x / w, y: p.y / h })) as Quad);
     live.raw = q;
     live.lastSeen = now;
     live.stats = { clipped: res.clipped, brightness: res.brightness, area: res.area };
@@ -583,7 +607,7 @@ type Shot = { img: ImageData; corners: Quad; found: boolean; detected: number; m
 async function detectNorm(small: ImageData): Promise<Quad | null> {
   try {
     const det = await cvCall<DetectResult | null>('detect', { image: small });
-    return det ? (det.corners.map((p) => ({ x: p.x / small.width, y: p.y / small.height })) as Quad) : null;
+    return det ? straighten(det.corners.map((p) => ({ x: p.x / small.width, y: p.y / small.height })) as Quad) : null;
   } catch {
     return null;
   }
@@ -1111,8 +1135,8 @@ const cropUI = {
 
 function setCropMode(mode: 'box' | 'corners') {
   if (!review.editCorners) return;
+  // per-crop choice only: the editor always opens in Box mode
   settings.cropMode = mode;
-  saveSettings();
   if (mode === 'box') {
     cropUI.box = boxOf(review.editCorners);
     review.editCorners = quadOf(cropUI.box);
@@ -1156,7 +1180,7 @@ function toggleCorners(cancel = false) {
     cornerCanvas.classList.remove('hidden');
     cornersBtn.innerHTML = 'Apply crop <kbd>Enter</kbd>';
     $('#cornerTip').classList.remove('hidden');
-    setCropMode(settings.cropMode === 'corners' ? 'corners' : 'box');
+    setCropMode('box');
   } else {
     review.editing = false;
     if (!cancel && review.editCorners) {
