@@ -89,7 +89,13 @@
       <div class="review-main" id="reviewMain">
         <canvas id="reviewCanvas" class="doc"></canvas>
         <canvas id="cornerCanvas" class="corner-canvas hidden"></canvas>
-        <div id="cornerTip" class="corner-tip hidden">Drag the corners onto the page edges · <kbd>Enter</kbd> apply · <kbd>Esc</kbd> cancel</div>
+        <div id="cornerTip" class="corner-tip hidden">
+          <div class="segmented crop-modes">
+            <button id="cropBoxBtn" title="Drag a straight box (M to switch)">Box</button>
+            <button id="cropCornersBtn" title="Move each corner freely, for tilted pages (M to switch)">4 corners</button>
+          </div>
+          <span id="cropTipText"></span>
+        </div>
         <div id="reviewSpin" class="spin hidden"></div>
       </div>
       <aside class="review-side">
@@ -116,7 +122,7 @@
             <button id="rotL" class="btn" title="Rotate left (Shift+R)">⟲ Left</button>
             <button id="rotR" class="btn" title="Rotate right (R)">⟳ Right <kbd>R</kbd></button>
           </div>
-          <button id="cornersBtn" class="btn wide">Adjust corners <kbd>C</kbd></button>
+          <button id="cornersBtn" class="btn wide">Crop <kbd>C</kbd></button>
         </section>
 
         <section class="card export-card">
@@ -175,7 +181,7 @@
           <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Previous / next page (multi-page review)</td></tr>
           <tr><td><kbd>R</kbd> / <kbd>Shift</kbd>+<kbd>R</kbd></td><td>Rotate right / left</td></tr>
           <tr><td><kbd>F</kbd></td><td>Cycle filter</td></tr>
-          <tr><td><kbd>C</kbd></td><td>Adjust corners</td></tr>
+          <tr><td><kbd>C</kbd></td><td>Crop (box, or <kbd>M</kbd> for 4 free corners)</td></tr>
           <tr><td><kbd>Del</kbd></td><td>Delete page (multi-page review)</td></tr>
           <tr><td><kbd>H</kbd></td><td>History</td></tr>
           <tr><td><kbd>A</kbd></td><td>Toggle auto-capture</td></tr>

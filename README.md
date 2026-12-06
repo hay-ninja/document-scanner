@@ -30,7 +30,8 @@ npm start
 
 - **Filters** (`F`): Magic color (default, keeps pen and highlighter colors), Grayscale, B&W, Original
 - **Rotate** (`R` / `Shift+R`)
-- **Adjust corners** (`C`): drag the corners with a magnifier, then `Enter` to apply
+- **Crop** (`C`): drag a straight box over the original photo (drag edges/corners to fine-tune, inside to move), then `Enter`.
+  Press `M` or click **4 corners** to drag each corner freely instead, for tilted pages. It remembers the mode you used last.
 - **Copy image** (`Ctrl+C`): copies the page as a PNG, ready to paste anywhere. Every page in the multi-page strip and in History has its own Copy button too.
 - **Save** (`Enter`): choose PDF / JPG / PNG. A Save-as dialog opens in **Downloads** by default.
   Multi-page JPG/PNG asks for a folder.

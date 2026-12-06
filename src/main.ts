@@ -893,7 +893,7 @@ function openReview(page: Page, kind: 'single' | 'multi') {
   cornerCanvas.classList.add('hidden');
   reviewCanvas.classList.remove('hidden');
   $('#cornerTip').classList.add('hidden');
-  cornersBtn.innerHTML = 'Adjust corners <kbd>C</kbd>';
+  cornersBtn.innerHTML = 'Crop <kbd>C</kbd>';
   saveGroup.classList.toggle('hidden', kind !== 'single');
   const pageNav = $('#pageNav');
   pageNav.classList.toggle('hidden', kind !== 'multi');
@@ -1084,7 +1084,56 @@ $('#rotL').addEventListener('click', () => rotate(-90));
 $('#rotR').addEventListener('click', () => rotate(90));
 cornersBtn.addEventListener('click', () => toggleCorners());
 
-/* ---------- corner editor ---------- */
+/* ---------- crop editor (box by default, 4 free corners optional) ---------- */
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+
+function boxOf(q: Quad): Box {
+  const xs = q.map((p) => p.x), ys = q.map((p) => p.y);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+function quadOf(b: Box): Quad {
+  const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1);
+  const y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+  return [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ];
+}
+
+const cropUI = {
+  box: null as Box | null,
+  drag: null as null | { kind: 'new' | 'move' | 'corner' | 'edge'; idx: number; start: Pt; orig: Box },
+};
+
+function setCropMode(mode: 'box' | 'corners') {
+  if (!review.editCorners) return;
+  settings.cropMode = mode;
+  saveSettings();
+  if (mode === 'box') {
+    cropUI.box = boxOf(review.editCorners);
+    review.editCorners = quadOf(cropUI.box);
+  } else {
+    cropUI.box = null;
+  }
+  updateCropTip();
+  drawCorners();
+}
+
+function updateCropTip() {
+  const box = settings.cropMode === 'box';
+  $('#cropBoxBtn').classList.toggle('active', box);
+  $('#cropCornersBtn').classList.toggle('active', !box);
+  $('#cropTipText').innerHTML = box
+    ? 'Drag a box over the page · drag edges to fine-tune · <kbd>Enter</kbd> apply · <kbd>Esc</kbd> cancel'
+    : 'Drag each corner onto the page corner · <kbd>Enter</kbd> apply · <kbd>Esc</kbd> cancel';
+}
+
+$('#cropBoxBtn').addEventListener('click', () => setCropMode('box'));
+$('#cropCornersBtn').addEventListener('click', () => setCropMode('corners'));
 
 function toggleCorners(cancel = false) {
   const page = review.page;
@@ -1105,18 +1154,24 @@ function toggleCorners(cancel = false) {
     cornerCanvas.height = page.source.height;
     reviewCanvas.classList.add('hidden');
     cornerCanvas.classList.remove('hidden');
-    cornersBtn.innerHTML = 'Apply corners <kbd>Enter</kbd>';
+    cornersBtn.innerHTML = 'Apply crop <kbd>Enter</kbd>';
     $('#cornerTip').classList.remove('hidden');
-    drawCorners();
+    setCropMode(settings.cropMode === 'corners' ? 'corners' : 'box');
   } else {
     review.editing = false;
     if (!cancel && review.editCorners) {
-      page.corners = review.editCorners;
-      invalidateWarp(page);
+      const b = boxOf(review.editCorners);
+      // ignore a degenerate crop (a stray click)
+      if (b.x1 - b.x0 > 16 && b.y1 - b.y0 > 16) {
+        page.corners = review.editCorners;
+        invalidateWarp(page);
+      }
     }
+    cropUI.box = null;
+    cropUI.drag = null;
     cornerCanvas.classList.add('hidden');
     reviewCanvas.classList.remove('hidden');
-    cornersBtn.innerHTML = 'Adjust corners <kbd>C</kbd>';
+    cornersBtn.innerHTML = 'Crop <kbd>C</kbd>';
     $('#cornerTip').classList.add('hidden');
     refreshReview();
   }
@@ -1134,7 +1189,7 @@ function drawCorners() {
   ctx.rect(0, 0, W, H);
   q.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
   ctx.closePath();
-  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillStyle = 'rgba(0,0,0,0.5)';
   ctx.fill('evenodd');
   const lw = Math.max(2, W / 400);
   ctx.beginPath();
@@ -1143,13 +1198,24 @@ function drawCorners() {
   ctx.strokeStyle = '#3b82f6';
   ctx.lineWidth = lw;
   ctx.stroke();
-  q.forEach((p, i) => {
+  const handle = (x: number, y: number, active: boolean, r = lw * 5) => {
     ctx.beginPath();
-    ctx.arc(p.x, p.y, lw * 5, 0, Math.PI * 2);
-    ctx.fillStyle = i === review.drag ? '#3b82f6' : 'rgba(255,255,255,0.9)';
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = active ? '#3b82f6' : 'rgba(255,255,255,0.92)';
     ctx.fill();
+    ctx.strokeStyle = '#3b82f6';
+    ctx.lineWidth = lw;
     ctx.stroke();
-  });
+  };
+  const d = cropUI.drag;
+  q.forEach((p, i) => handle(p.x, p.y, i === review.drag || (d?.kind === 'corner' && d.idx === i)));
+  if (cropUI.box) {
+    // edge midpoints (box mode)
+    for (let i = 0; i < 4; i++) {
+      const a = q[i], b = q[(i + 1) % 4];
+      handle((a.x + b.x) / 2, (a.y + b.y) / 2, d?.kind === 'edge' && d.idx === i, lw * 3.6);
+    }
+  }
   // magnifier while dragging
   const l = review.loupe;
   if (l) {
@@ -1164,7 +1230,6 @@ function drawCorners() {
     ctx.fillStyle = '#000';
     ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
     ctx.drawImage(src, l.x - R / zoom, l.y - R / zoom, (R * 2) / zoom, (R * 2) / zoom, cx - R, cy - R, R * 2, R * 2);
-    // quad edges inside the loupe
     ctx.translate(cx - l.x * zoom, cy - l.y * zoom);
     ctx.scale(zoom, zoom);
     ctx.beginPath();
@@ -1198,12 +1263,51 @@ function toSrc(e: PointerEvent): Pt {
   };
 }
 
+function hitTol() {
+  const r = cornerCanvas.getBoundingClientRect();
+  return (30 * cornerCanvas.width) / r.width;
+}
+
 cornerCanvas.addEventListener('pointerdown', (e) => {
   const q = review.editCorners;
   if (!q) return;
   const p = toSrc(e);
-  const r = cornerCanvas.getBoundingClientRect();
-  const tol = (36 * cornerCanvas.width) / r.width;
+  const tol = hitTol();
+  cornerCanvas.setPointerCapture(e.pointerId);
+  cornerCanvas.classList.add('dragging');
+
+  if (cropUI.box) {
+    const b = boxOf(q);
+    const orig = { ...b };
+    const ci = q.findIndex((c) => Math.hypot(c.x - p.x, c.y - p.y) < tol);
+    if (ci >= 0) {
+      cropUI.drag = { kind: 'corner', idx: ci, start: p, orig };
+      review.loupe = q[ci];
+    } else {
+      // edges: 0 top, 1 right, 2 bottom, 3 left
+      const inX = p.x > b.x0 - tol && p.x < b.x1 + tol, inY = p.y > b.y0 - tol && p.y < b.y1 + tol;
+      const ei =
+        inX && Math.abs(p.y - b.y0) < tol ? 0 :
+        inY && Math.abs(p.x - b.x1) < tol ? 1 :
+        inX && Math.abs(p.y - b.y1) < tol ? 2 :
+        inY && Math.abs(p.x - b.x0) < tol ? 3 : -1;
+      if (ei >= 0) {
+        cropUI.drag = { kind: 'edge', idx: ei, start: p, orig };
+        review.loupe = p;
+      } else if (p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1) {
+        cropUI.drag = { kind: 'move', idx: -1, start: p, orig };
+      } else {
+        cropUI.drag = { kind: 'new', idx: -1, start: p, orig: { x0: p.x, y0: p.y, x1: p.x, y1: p.y } };
+        cropUI.box = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+        review.editCorners = quadOf(cropUI.box);
+        review.loupe = p;
+      }
+    }
+    drawCorners();
+    return;
+  }
+
+  // free-corner mode
   let best = -1;
   let bestD = Infinity;
   q.forEach((c, i) => {
@@ -1213,21 +1317,55 @@ cornerCanvas.addEventListener('pointerdown', (e) => {
       best = i;
     }
   });
-  if (bestD > tol) return;
+  if (bestD > tol * 1.2) return;
   review.drag = best;
   review.loupe = q[best];
-  cornerCanvas.setPointerCapture(e.pointerId);
-  cornerCanvas.classList.add('dragging');
   drawCorners();
 });
+
 cornerCanvas.addEventListener('pointermove', (e) => {
-  if (review.drag < 0 || !review.editCorners) return;
   const p = toSrc(e);
+  const d = cropUI.drag;
+  if (d && cropUI.box) {
+    const b = { ...d.orig };
+    if (d.kind === 'new') {
+      b.x1 = p.x;
+      b.y1 = p.y;
+    } else if (d.kind === 'move') {
+      const w = b.x1 - b.x0, h = b.y1 - b.y0;
+      const nx = clamp(b.x0 + p.x - d.start.x, 0, cornerCanvas.width - w);
+      const ny = clamp(b.y0 + p.y - d.start.y, 0, cornerCanvas.height - h);
+      Object.assign(b, { x0: nx, y0: ny, x1: nx + w, y1: ny + h });
+    } else if (d.kind === 'corner') {
+      if (d.idx === 0 || d.idx === 3) b.x0 = p.x;
+      else b.x1 = p.x;
+      if (d.idx === 0 || d.idx === 1) b.y0 = p.y;
+      else b.y1 = p.y;
+    } else if (d.kind === 'edge') {
+      if (d.idx === 0) b.y0 = p.y;
+      else if (d.idx === 1) b.x1 = p.x;
+      else if (d.idx === 2) b.y1 = p.y;
+      else b.x0 = p.x;
+    }
+    cropUI.box = b;
+    review.editCorners = quadOf(b);
+    if (d.kind !== 'move') review.loupe = p;
+    drawCorners();
+    return;
+  }
+  if (review.drag < 0 || !review.editCorners) return;
   review.editCorners[review.drag] = p;
   review.loupe = p;
   drawCorners();
 });
+
 cornerCanvas.addEventListener('pointerup', () => {
+  if (cropUI.drag && review.editCorners) {
+    // normalise (dragging past the opposite side flips the box)
+    cropUI.box = boxOf(review.editCorners);
+    review.editCorners = quadOf(cropUI.box);
+  }
+  cropUI.drag = null;
   review.drag = -1;
   review.loupe = null;
   cornerCanvas.classList.remove('dragging');
@@ -1445,6 +1583,7 @@ document.addEventListener('keydown', (e) => {
     if (review.editing) {
       if (k === 'Escape') toggleCorners(true);
       else if (k === 'Enter' || lower === 'c') toggleCorners();
+      else if (lower === 'm') setCropMode(settings.cropMode === 'box' ? 'corners' : 'box');
       return;
     }
     if (k === 'Enter') review.kind === 'single' ? saveSingle() : closeReview();

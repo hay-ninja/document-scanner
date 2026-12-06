@@ -11,6 +11,7 @@ export interface Settings {
   deviceId: string;
   ink: number;
   mergeFrames: boolean;
+  cropMode: 'box' | 'corners';
   camControls: Record<string, number>;
 }
 
@@ -26,6 +27,7 @@ const defaults: Settings = {
   deviceId: '',
   ink: 0.5,
   mergeFrames: true,
+  cropMode: 'box',
   camControls: {},
 };
 
