@@ -52,11 +52,6 @@
 
         <section class="card capture-card">
           <div class="card-title">Capture</div>
-          <div class="segmented style-seg">
-            <button id="styleSimple" title="Take a picture, then drag a box">Simple</button>
-            <button id="stylePrecision" title="Auto-find the page; adjust corners / snap edges">Precision</button>
-          </div>
-          <p id="styleDesc" class="desc small-desc"></p>
           <button id="captureBtn" class="btn primary big">Capture now <kbd>Space</kbd></button>
           <label class="switch"><input type="checkbox" id="autoChk" /><span class="track"></span>Auto-capture when page found <kbd>A</kbd></label>
           
@@ -96,10 +91,6 @@
         <canvas id="reviewCanvas" class="doc"></canvas>
         <canvas id="cornerCanvas" class="corner-canvas hidden"></canvas>
         <div id="cornerTip" class="corner-tip hidden">
-          <div class="segmented crop-modes">
-            <button id="cropBoxBtn" title="Drag a straight box (M to switch)">Box</button>
-            <button id="cropCornersBtn" title="Move corners freely or snap edges straight (M to switch)">Precision</button>
-          </div>
           <span id="cropTipText"></span>
         </div>
         <div id="reviewSpin" class="spin hidden"></div>
@@ -128,7 +119,7 @@
             <button id="rotL" class="btn" title="Rotate left (Shift+R)">⟲ Left</button>
             <button id="rotR" class="btn" title="Rotate right (R)">⟳ Right <kbd>R</kbd></button>
           </div>
-          <button id="cornersBtn" class="btn wide">Crop <kbd>C</kbd></button>
+          <button id="cornersBtn" class="btn wide">Adjust <kbd>C</kbd></button>
         </section>
 
         <section class="card export-card">
@@ -187,7 +178,7 @@
           <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Previous / next page (multi-page review)</td></tr>
           <tr><td><kbd>R</kbd> / <kbd>Shift</kbd>+<kbd>R</kbd></td><td>Rotate right / left</td></tr>
           <tr><td><kbd>F</kbd></td><td>Cycle filter</td></tr>
-          <tr><td><kbd>C</kbd></td><td>Crop (<kbd>M</kbd> switches Box / Precision)</td></tr>
+          <tr><td><kbd>C</kbd></td><td>Adjust: draw a box, then drag corners / edge dots</td></tr>
           <tr><td><kbd>Del</kbd></td><td>Delete page (multi-page review)</td></tr>
           <tr><td><kbd>H</kbd></td><td>History</td></tr>
           <tr><td><kbd>A</kbd></td><td>Toggle auto-capture</td></tr>

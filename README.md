@@ -18,11 +18,11 @@ npm install
 npm start
 ```
 
-## Capture styles (Capture card)
+## How a scan works
 
-- **Simple** (default): the page is outlined live as a straight upright box (no auto-capture). Press `Space`: the crop opens with that box already fitted. Adjust it or draw a new one, then `Enter`. `Esc` cancels the capture.
-  In multi-page mode it goes straight back to scanning after each crop.
-- **Precision**: finds the page and auto-captures with perspective correction. Fix it afterwards with free corners or edge snapping.
+1. The page is outlined live as a straight upright box.
+2. Capture it with `Space` (or automatically, if **Auto-capture** is on). You land on the review screen, already cropped.
+3. Only if it needs fixing, click **Adjust** (`C`): drag outside to draw a new box, drag inside to move it, drag a corner to fine-tune it on its own (perspective), or drag an edge's middle dot to move that side and keep it straight. `Enter` applies, `Esc` cancels.
 
 ## Modes
 
@@ -36,8 +36,7 @@ npm start
 
 - **Filters** (`F`): Magic color (default, keeps pen and highlighter colors), Grayscale, B&W, Original
 - **Rotate** (`R` / `Shift+R`)
-- **Crop** (`C`): **Box** drags a straight box (edges/corners to resize, inside to move, outside to redraw).
-  **Precision** (`M` switches) lets you drag each corner freely for perspective, or drag an edge's middle dot to snap that side straight.
+- **Adjust** (`C`): see *How a scan works* above.
 - **Copy image** (`Ctrl+C`): copies the page as a PNG, ready to paste anywhere. Every page in the multi-page strip and in History has its own Copy button too.
 - **Save** (`Enter`): choose PDF / JPG / PNG. A Save-as dialog opens in **Downloads** by default.
   Multi-page JPG/PNG asks for a folder.

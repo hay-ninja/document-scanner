@@ -182,15 +182,6 @@ function syncControls() {
   $<HTMLInputElement>('#warmth').value = String(settings.warmth);
   $<HTMLInputElement>('#autoChk').checked = settings.autoCapture;
   $<HTMLInputElement>('#mergeChk').checked = settings.mergeFrames;
-  const simple = settings.cropStyle !== 'precision';
-  $('#styleSimple').classList.toggle('active', simple);
-  $('#stylePrecision').classList.toggle('active', !simple);
-  $('#styleDesc').textContent = simple
-    ? 'Outlines the page as a straight box. Press Space, adjust the box if needed, Enter.'
-    : 'Finds the page and captures by itself; fix corners or snap edges straight after.';
-  const auto = $<HTMLInputElement>('#autoChk');
-  auto.disabled = simple;
-  (auto.parentElement as HTMLElement).style.opacity = simple ? '0.45' : '1';
   $<HTMLInputElement>('#mirrorChk').checked = settings.mirror;
   mirrorEl.classList.toggle('mirrored', settings.mirror);
   for (const box of $$('.format-chips')) {
@@ -225,16 +216,6 @@ $<HTMLInputElement>('#warmth').addEventListener('input', (e) => {
   applyLight();
   saveSettings();
 });
-function setCropStyle(style: 'simple' | 'precision') {
-  settings.cropStyle = style;
-  saveSettings();
-  live.quad = live.raw = live.anchor = null;
-  live.progress = 0;
-  live.armed = true;
-  syncControls();
-}
-$('#styleSimple').addEventListener('click', () => setCropStyle('simple'));
-$('#stylePrecision').addEventListener('click', () => setCropStyle('precision'));
 $<HTMLInputElement>('#mergeChk').addEventListener('change', (e) => {
   settings.mergeFrames = (e.target as HTMLInputElement).checked;
   saveSettings();
@@ -469,7 +450,7 @@ function handleDetection(res: DetectResult | null, w: number, h: number) {
   const now = performance.now();
   if (res) {
     const found = res.corners.map((p) => ({ x: p.x / w, y: p.y / h })) as Quad;
-    const q = settings.cropStyle === 'precision' ? found : upright(found);
+    const q = upright(found);
     live.raw = q;
     live.lastSeen = now;
     live.stats = { clipped: res.clipped, brightness: res.brightness, area: res.area };
@@ -497,7 +478,7 @@ function handleDetection(res: DetectResult | null, w: number, h: number) {
     }
   }
 
-  live.progress = live.quad && live.armed && settings.autoCapture && settings.cropStyle === 'precision' ? clamp((now - live.stableSince) / HOLD_MS, 0, 1) : 0;
+  live.progress = live.quad && live.armed && settings.autoCapture ? clamp((now - live.stableSince) / HOLD_MS, 0, 1) : 0;
   if (live.progress >= 1) capture(false);
 }
 
@@ -512,12 +493,6 @@ function updateHint() {
     msg = `Retaking page ${state.retakeIndex + 1} — hold up the page`;
   } else if (live.capturing) {
     msg = 'Capturing…';
-  } else if (settings.cropStyle !== 'precision') {
-    msg = state.mode === 'multi' && state.pages.length
-      ? `${state.pages.length} page${state.pages.length > 1 ? 's' : ''} — Space for the next one, Enter to finish`
-      : live.quad
-        ? 'Page found — press Space to capture'
-        : 'Hold the page up and press Space';
   } else if (!live.armed) {
     msg = state.mode === 'multi' ? `Page ${state.pages.length} captured ✓ — swap in the next page` : 'Captured ✓';
   } else if (!live.quad) {
@@ -622,7 +597,7 @@ type Shot = { img: ImageData; corners: Quad; found: boolean; detected: number; m
 async function detectNorm(small: ImageData): Promise<Quad | null> {
   try {
     const det = await cvCall<DetectResult | null>('detect', { image: small });
-    return det ? (det.corners.map((p) => ({ x: p.x / small.width, y: p.y / small.height })) as Quad) : null;
+    return det ? upright(det.corners.map((p) => ({ x: p.x / small.width, y: p.y / small.height })) as Quad) : null;
   } catch {
     return null;
   }
@@ -678,44 +653,10 @@ async function burst(fallback: Quad | null, fixedNorm?: Quad): Promise<Shot> {
   return { img, corners: best.corners, found: !!best.norm || !!fixedNorm || !!fallback, detected, merged };
 }
 
-const FULL_NORM: Quad = [
-  { x: 0, y: 0 },
-  { x: 1, y: 0 },
-  { x: 1, y: 1 },
-  { x: 0, y: 1 },
-];
-
-/** Simple style: take the picture (whole frame, frames merged), then open the box crop. */
-async function captureSimple() {
-  live.capturing = true;
-  doFlash();
-  try {
-    const q = live.raw ?? live.quad; // upright page box from the live outline, if any
-    const shot = await burst(null, FULL_NORM);
-    const W = shot.img.width, H = shot.img.height;
-    const corners = q ? (q.map((p) => ({ x: p.x * W, y: p.y * H })) as Quad) : shot.corners;
-    const page = newPage(shot.img, corners, settings.filter, settings.ink);
-    if (state.mode === 'multi') {
-      addMultiPage(page);
-      openReview(page, 'multi');
-      openCrop({ fresh: !q, autoReturn: true, fromCapture: true });
-    } else {
-      openReview(page, 'single');
-      openCrop({ fresh: !q, fromCapture: true });
-    }
-  } finally {
-    live.capturing = false;
-  }
-}
-
 async function capture(manual: boolean) {
   if (live.capturing || state.view !== 'live' || !camera.ready || anyPanelOpen() || state.busy) return;
   if (state.mode === 'area') {
     captureArea();
-    return;
-  }
-  if (settings.cropStyle !== 'precision') {
-    captureSimple();
     return;
   }
   const q = live.raw ?? live.quad;
@@ -966,7 +907,7 @@ function openReview(page: Page, kind: 'single' | 'multi') {
   cornerCanvas.classList.add('hidden');
   reviewCanvas.classList.remove('hidden');
   $('#cornerTip').classList.add('hidden');
-  cornersBtn.innerHTML = 'Crop <kbd>C</kbd>';
+  cornersBtn.innerHTML = 'Adjust <kbd>C</kbd>';
   saveGroup.classList.toggle('hidden', kind !== 'single');
   const pageNav = $('#pageNav');
   pageNav.classList.toggle('hidden', kind !== 'multi');
@@ -1157,10 +1098,12 @@ $('#rotL').addEventListener('click', () => rotate(-90));
 $('#rotR').addEventListener('click', () => rotate(90));
 cornersBtn.addEventListener('click', () => toggleCorners());
 
-/* ---------- crop editor ----------
- * Box (Simple style): draw / move / resize a straight box over the photo.
- * Precision: drag each corner freely (perspective), or drag an edge's middle handle to
- * snap that whole side straight (horizontal / vertical) at the line you drag it to.
+/* ---------- adjust (crop) editor ----------
+ * One editor:
+ *  - drag outside the shape (or anywhere, when there is none yet) to draw a straight box
+ *  - drag inside to move it
+ *  - drag a corner to fine-tune it on its own (perspective)
+ *  - drag an edge's middle dot to move that side, keeping it straight
  */
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -1182,52 +1125,24 @@ function quadOf(b: Box): Quad {
 }
 
 const cropUI = {
-  mode: 'box' as 'box' | 'corners',
-  /** No box drawn yet (fresh Simple capture): the first drag draws one. */
+  /** No shape yet (whole photo): the first drag draws a box. */
   fresh: false,
-  /** Return to scanning once the crop is applied (Simple + multi-page). */
-  autoReturn: false,
-  /** Opened straight after a Simple capture: Esc throws the capture away. */
-  fromCapture: false,
-  drag: null as null | { kind: 'new' | 'move' | 'corner' | 'edge'; idx: number; start: Pt; orig: Box },
+  drag: null as null | { kind: 'new' | 'move' | 'corner' | 'edge'; idx: number; start: Pt; orig: Quad },
 };
 
-function setCropMode(mode: 'box' | 'corners') {
-  if (!review.editCorners) return;
-  cropUI.mode = mode;
-  if (mode === 'box') {
-    review.editCorners = quadOf(boxOf(review.editCorners));
-  } else {
-    cropUI.fresh = false;
-  }
-  updateCropTip();
-  drawCorners();
-}
-
 function updateCropTip() {
-  const box = cropUI.mode === 'box';
-  $('#cropBoxBtn').classList.toggle('active', box);
-  $('#cropCornersBtn').classList.toggle('active', !box);
-  $('#cropTipText').innerHTML = box
-    ? cropUI.fresh
-      ? `Drag a box over the page · <kbd>Enter</kbd> apply · <kbd>Esc</kbd> ${cropUI.fromCapture ? 'cancel' : 'keep whole photo'}`
-      : `Drag edges/corners to adjust, or drag outside to redraw · <kbd>Enter</kbd> apply${cropUI.fromCapture ? ' · <kbd>Esc</kbd> cancel' : ''}`
-    : 'Drag corners freely · drag an edge’s middle dot to snap that side straight · <kbd>Enter</kbd> apply';
+  $('#cropTipText').innerHTML = cropUI.fresh
+    ? 'Drag a box over the page · <kbd>Enter</kbd> apply · <kbd>Esc</kbd> cancel'
+    : 'Drag outside to draw a new box · drag corners or edge dots to fine-tune · <kbd>Enter</kbd> apply · <kbd>Esc</kbd> cancel';
 }
 
-$('#cropBoxBtn').addEventListener('click', () => setCropMode('box'));
-$('#cropCornersBtn').addEventListener('click', () => setCropMode('corners'));
-
-/** Open the crop editor. fresh: start with no box (Simple capture). */
-function openCrop(opts: { fresh?: boolean; autoReturn?: boolean; fromCapture?: boolean } = {}) {
+function openCrop() {
   const page = review.page;
   if (!page || review.editing) return;
   review.editing = true;
   const cb = boxOf(page.corners);
-  const wholePhoto = (cb.x1 - cb.x0) * (cb.y1 - cb.y0) >= page.source.width * page.source.height * 0.97;
-  cropUI.fresh = !!opts.fresh || (wholePhoto && settings.cropStyle !== 'precision');
-  cropUI.autoReturn = !!opts.autoReturn;
-  cropUI.fromCapture = !!opts.fromCapture;
+  cropUI.fresh = (cb.x1 - cb.x0) * (cb.y1 - cb.y0) >= page.source.width * page.source.height * 0.97;
+  cropUI.drag = null;
   review.editCorners = page.corners.map((p) => ({ ...p })) as Quad;
   if (review.srcFor !== page || !review.srcCanvas) {
     const c = document.createElement('canvas');
@@ -1241,71 +1156,33 @@ function openCrop(opts: { fresh?: boolean; autoReturn?: boolean; fromCapture?: b
   cornerCanvas.height = page.source.height;
   reviewCanvas.classList.add('hidden');
   cornerCanvas.classList.remove('hidden');
-  cornersBtn.innerHTML = 'Apply crop <kbd>Enter</kbd>';
+  cornersBtn.innerHTML = 'Apply <kbd>Enter</kbd>';
   $('#cornerTip').classList.remove('hidden');
-  setCropMode(settings.cropStyle === 'precision' ? 'corners' : 'box');
+  updateCropTip();
+  drawCorners();
 }
 
 function closeCrop(apply: boolean) {
   const page = review.page;
   if (!page || !review.editing) return;
   review.editing = false;
-  let changed = false;
   if (apply && review.editCorners && !cropUI.fresh) {
     const b = boxOf(review.editCorners);
     if (b.x1 - b.x0 > 16 && b.y1 - b.y0 > 16) {
       page.corners = review.editCorners;
       invalidateWarp(page);
-      changed = true;
     }
   }
-  const autoReturn = cropUI.autoReturn;
-  cropUI.fromCapture = false;
   cropUI.fresh = false;
-  cropUI.autoReturn = false;
   cropUI.drag = null;
   cornerCanvas.classList.add('hidden');
   reviewCanvas.classList.remove('hidden');
-  cornersBtn.innerHTML = 'Crop <kbd>C</kbd>';
+  cornersBtn.innerHTML = 'Adjust <kbd>C</kbd>';
   $('#cornerTip').classList.add('hidden');
-  if (autoReturn && review.kind === 'multi') {
-    // Simple multi-page: straight back to scanning; finish the page in the background
-    closeReview();
-    rearm(true);
-    if (changed) {
-      renderPage(page)
-        .then((c) => {
-          page.thumb = makeThumb(c);
-          if (review.page !== page) compact(page);
-          renderStrip();
-        })
-        .catch(() => {});
-    }
-    return;
-  }
   refreshReview();
 }
 
-/** Esc right after a Simple capture: drop the capture and go straight back to the camera. */
-function abandonCapture() {
-  const page = review.page;
-  const multi = review.kind === 'multi';
-  review.editing = false;
-  cropUI.fromCapture = false;
-  cropUI.autoReturn = false;
-  cropUI.fresh = false;
-  cropUI.drag = null;
-  cornerCanvas.classList.add('hidden');
-  reviewCanvas.classList.remove('hidden');
-  cornersBtn.innerHTML = 'Crop <kbd>C</kbd>';
-  $('#cornerTip').classList.add('hidden');
-  const i = page ? state.pages.indexOf(page) : -1;
-  closeReview();
-  if (multi && i >= 0) deletePage(i);
-  rearm(true);
-}
-
-/** Keyboard / button entry point (kept name): open, or apply/cancel when open. */
+/** Keyboard / button entry point: open, or apply/cancel when open. */
 function toggleCorners(cancel = false) {
   if (!review.editing) {
     if (!cancel) openCrop();
@@ -1324,7 +1201,7 @@ function drawCorners() {
   ctx.drawImage(src, 0, 0);
   const lw = Math.max(2, W / 400);
   const d = cropUI.drag;
-  if (!(cropUI.mode === 'box' && cropUI.fresh)) {
+  if (!cropUI.fresh) {
     ctx.beginPath();
     ctx.rect(0, 0, W, H);
     q.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
@@ -1346,7 +1223,7 @@ function drawCorners() {
       ctx.lineWidth = lw;
       ctx.stroke();
     };
-    q.forEach((p, i) => handle(p.x, p.y, i === review.drag || (d?.kind === 'corner' && d.idx === i), lw * 5));
+    q.forEach((p, i) => handle(p.x, p.y, d?.kind === 'corner' && d.idx === i, lw * 5));
     for (let i = 0; i < 4; i++) {
       const a = q[i], b = q[(i + 1) % 4];
       handle((a.x + b.x) / 2, (a.y + b.y) / 2, d?.kind === 'edge' && d.idx === i, lw * 3.6);
@@ -1404,11 +1281,18 @@ function hitTol() {
   return (30 * cornerCanvas.width) / r.width;
 }
 
-/** Distance from p to segment ab. */
-function segDist(p: Pt, a: Pt, b: Pt) {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1);
-  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+/** Point-in-convex-quad test (works for either winding). */
+function insideQuad(p: Pt, q: Quad) {
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = q[i], b = q[(i + 1) % 4];
+    const c = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    if (c !== 0) {
+      if (sign && Math.sign(c) !== sign) return false;
+      sign = Math.sign(c);
+    }
+  }
+  return true;
 }
 
 cornerCanvas.addEventListener('pointerdown', (e) => {
@@ -1418,116 +1302,94 @@ cornerCanvas.addEventListener('pointerdown', (e) => {
   const tol = hitTol();
   cornerCanvas.setPointerCapture(e.pointerId);
   cornerCanvas.classList.add('dragging');
-  const startNew = () => {
-    cropUI.drag = { kind: 'new', idx: -1, start: p, orig: { x0: p.x, y0: p.y, x1: p.x, y1: p.y } };
-    review.editCorners = quadOf(cropUI.drag.orig);
-    review.loupe = p;
-  };
+  const orig = q.map((c) => ({ ...c })) as Quad;
 
-  if (cropUI.mode === 'box') {
-    if (cropUI.fresh) {
-      cropUI.fresh = false;
-      updateCropTip();
-      startNew();
-      drawCorners();
-      return;
-    }
-    const b = boxOf(q);
-    const orig = { ...b };
-    const ci = q.findIndex((c) => Math.hypot(c.x - p.x, c.y - p.y) < tol);
-    if (ci >= 0) {
-      cropUI.drag = { kind: 'corner', idx: ci, start: p, orig };
-      review.loupe = q[ci];
-    } else {
-      const ei = [0, 1, 2, 3].find((i) => segDist(p, q[i], q[(i + 1) % 4]) < tol) ?? -1;
-      if (ei >= 0) {
-        cropUI.drag = { kind: 'edge', idx: ei, start: p, orig };
-        review.loupe = p;
-      } else if (p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1) {
-        cropUI.drag = { kind: 'move', idx: -1, start: p, orig };
-      } else {
-        startNew();
-      }
-    }
+  if (cropUI.fresh) {
+    cropUI.fresh = false;
+    updateCropTip();
+    cropUI.drag = { kind: 'new', idx: -1, start: p, orig };
+    review.editCorners = quadOf({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+    review.loupe = p;
     drawCorners();
     return;
   }
 
-  // precision: corners first, then edge middle handles (snap side straight)
-  const orig = boxOf(q);
-  const ci = q.findIndex((c) => Math.hypot(c.x - p.x, c.y - p.y) < tol * 1.2);
+  const ci = q.findIndex((c) => Math.hypot(c.x - p.x, c.y - p.y) < tol);
+  const ei = ci >= 0 ? -1 : [0, 1, 2, 3].find((i) => {
+    const a = q[i], b = q[(i + 1) % 4];
+    return Math.hypot((a.x + b.x) / 2 - p.x, (a.y + b.y) / 2 - p.y) < tol;
+  }) ?? -1;
   if (ci >= 0) {
-    review.drag = ci;
+    cropUI.drag = { kind: 'corner', idx: ci, start: p, orig };
     review.loupe = q[ci];
+  } else if (ei >= 0) {
+    cropUI.drag = { kind: 'edge', idx: ei, start: p, orig };
+    review.loupe = p;
+  } else if (insideQuad(p, q)) {
+    cropUI.drag = { kind: 'move', idx: -1, start: p, orig };
   } else {
-    const ei = [0, 1, 2, 3].find((i) => {
-      const a = q[i], b = q[(i + 1) % 4];
-      return Math.hypot((a.x + b.x) / 2 - p.x, (a.y + b.y) / 2 - p.y) < tol * 1.2;
-    }) ?? -1;
-    if (ei >= 0) {
-      cropUI.drag = { kind: 'edge', idx: ei, start: p, orig };
-      review.loupe = p;
-    }
+    cropUI.drag = { kind: 'new', idx: -1, start: p, orig };
+    review.editCorners = quadOf({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+    review.loupe = p;
   }
   drawCorners();
 });
 
 cornerCanvas.addEventListener('pointermove', (e) => {
-  const p = toSrc(e);
   const d = cropUI.drag;
-  const q = review.editCorners;
-  if (!q) return;
-
-  if (cropUI.mode === 'corners') {
-    if (review.drag >= 0) {
-      q[review.drag] = p;
-      review.loupe = p;
-      drawCorners();
-    } else if (d?.kind === 'edge') {
-      // snap the whole side straight at the pointer: 0 top, 1 right, 2 bottom, 3 left
-      if (d.idx === 0) q[0].y = q[1].y = p.y;
-      else if (d.idx === 1) q[1].x = q[2].x = p.x;
-      else if (d.idx === 2) q[2].y = q[3].y = p.y;
-      else q[3].x = q[0].x = p.x;
-      review.loupe = p;
-      drawCorners();
-    }
-    return;
-  }
-
-  if (!d) return;
-  const b = { ...d.orig };
+  if (!d || !review.editCorners) return;
+  const p = toSrc(e);
+  const W = cornerCanvas.width, H = cornerCanvas.height;
+  const o = d.orig;
+  let q: Quad;
   if (d.kind === 'new') {
-    b.x1 = p.x;
-    b.y1 = p.y;
+    q = quadOf({ x0: d.start.x, y0: d.start.y, x1: p.x, y1: p.y });
+    review.loupe = p;
   } else if (d.kind === 'move') {
-    const w = b.x1 - b.x0, h = b.y1 - b.y0;
-    const nx = clamp(b.x0 + p.x - d.start.x, 0, cornerCanvas.width - w);
-    const ny = clamp(b.y0 + p.y - d.start.y, 0, cornerCanvas.height - h);
-    Object.assign(b, { x0: nx, y0: ny, x1: nx + w, y1: ny + h });
+    const b = boxOf(o);
+    const dx = clamp(p.x - d.start.x, -b.x0, W - b.x1);
+    const dy = clamp(p.y - d.start.y, -b.y0, H - b.y1);
+    q = o.map((c) => ({ x: c.x + dx, y: c.y + dy })) as Quad;
   } else if (d.kind === 'corner') {
-    if (d.idx === 0 || d.idx === 3) b.x0 = p.x;
-    else b.x1 = p.x;
-    if (d.idx === 0 || d.idx === 1) b.y0 = p.y;
-    else b.y1 = p.y;
-  } else if (d.kind === 'edge') {
-    if (d.idx === 0) b.y0 = p.y;
-    else if (d.idx === 1) b.x1 = p.x;
-    else if (d.idx === 2) b.y1 = p.y;
-    else b.x0 = p.x;
+    q = o.map((c) => ({ ...c })) as Quad;
+    q[d.idx] = p;
+    review.loupe = p;
+  } else {
+    // edge: move that whole side to the pointer, straight. 0 top, 1 right, 2 bottom, 3 left
+    q = o.map((c) => ({ ...c })) as Quad;
+    if (d.idx === 0) q[0].y = q[1].y = p.y;
+    else if (d.idx === 1) q[1].x = q[2].x = p.x;
+    else if (d.idx === 2) q[2].y = q[3].y = p.y;
+    else q[3].x = q[0].x = p.x;
+    review.loupe = p;
   }
-  review.editCorners = quadOf(b);
-  if (d.kind !== 'move') review.loupe = p;
+  review.editCorners = q;
   drawCorners();
 });
 
 cornerCanvas.addEventListener('pointerup', () => {
-  if (cropUI.mode === 'box' && cropUI.drag && review.editCorners) {
-    // normalise (dragging past the opposite side flips the box)
-    review.editCorners = quadOf(boxOf(review.editCorners));
+  const d = cropUI.drag;
+  if (d && review.editCorners) {
+    if (d.kind === 'new') {
+      // a click without a drag: keep the previous shape
+      const b = boxOf(review.editCorners);
+      if (b.x1 - b.x0 < 12 || b.y1 - b.y0 < 12) {
+        review.editCorners = d.orig;
+        const ob = boxOf(d.orig);
+        cropUI.fresh = review.page ? (ob.x1 - ob.x0) * (ob.y1 - ob.y0) >= cornerCanvas.width * cornerCanvas.height * 0.97 : false;
+        updateCropTip();
+      }
+    } else {
+      // keep corners in tl, tr, br, bl order if a drag crossed sides
+      const b = boxOf(review.editCorners);
+      const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+      const pts = review.editCorners.slice().sort((a, c) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(c.y - cy, c.x - cx));
+      let s = 0;
+      for (let i = 1; i < 4; i++) if (pts[i].x + pts[i].y < pts[s].x + pts[s].y) s = i;
+      review.editCorners = [0, 1, 2, 3].map((i) => pts[(s + i) % 4]) as Quad;
+    }
   }
   cropUI.drag = null;
-  review.drag = -1;
   review.loupe = null;
   cornerCanvas.classList.remove('dragging');
   drawCorners();
@@ -1742,9 +1604,8 @@ document.addEventListener('keydown', (e) => {
 
   if (state.view === 'review') {
     if (review.editing) {
-      if (k === 'Escape') (cropUI.fromCapture ? abandonCapture() : toggleCorners(true));
+      if (k === 'Escape') toggleCorners(true);
       else if (k === 'Enter' || lower === 'c') toggleCorners();
-      else if (lower === 'm') setCropMode(cropUI.mode === 'box' ? 'corners' : 'box');
       return;
     }
     if (k === 'Enter') review.kind === 'single' ? saveSingle() : closeReview();

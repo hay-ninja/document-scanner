@@ -206,7 +206,6 @@ kbd {
 .panel-card.narrow { width: min(620px, 94vw); }
 .desc { margin: 0; font-size: 13px; color: var(--muted); min-height: 2.8em; }
 .capture-card { justify-content: flex-start; }
-.style-seg button { padding: 6px 10px; }
 .small-desc { min-height: 0; font-size: 12px; }
 
 /* ---------- multi-page pages card ---------- */
@@ -262,12 +261,9 @@ kbd {
 .corner-canvas.dragging { cursor: grabbing; }
 .corner-tip {
   position: absolute; top: 14px; left: 50%; transform: translateX(-50%); background: rgba(0, 0, 0, 0.75);
-  color: #fff; padding: 5px 14px 5px 5px; border-radius: 999px; font-size: 13px; white-space: nowrap;
+  color: #fff; padding: 7px 14px; border-radius: 999px; font-size: 13px; white-space: nowrap;
   display: flex; align-items: center; gap: 12px; z-index: 2;
 }
-.crop-modes { --chip: rgba(255, 255, 255, 0.14); --chip-hover: rgba(255, 255, 255, 0.22); --ink: #fff; --light: #111; }
-.crop-modes button { color: #fff; padding: 5px 12px; flex: 0 0 auto; }
-.crop-modes button.active { background: #fff; color: #111; }
 .corner-tip kbd { border-color: rgba(255, 255, 255, 0.5); }
 .review-side {
   background: #f3f3f0; border-left: 1px solid var(--line); padding: 18px 16px; display: flex;
