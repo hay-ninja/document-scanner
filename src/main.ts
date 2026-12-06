@@ -148,6 +148,19 @@ function doFlash() {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const maxDist = (a: Quad, b: Quad) => Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y)));
+/** Simple style: turn the detected page into an upright rectangle (sides averaged). */
+function upright(q: Quad): Quad {
+  const [tl, tr, br, bl] = q;
+  const x0 = (tl.x + bl.x) / 2, x1 = (tr.x + br.x) / 2;
+  const y0 = (tl.y + tr.y) / 2, y1 = (bl.y + br.y) / 2;
+  return [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ];
+}
+
 const lerpQuad = (a: Quad, b: Quad, t: number) =>
   a.map((p, i) => ({ x: p.x + (b[i].x - p.x) * t, y: p.y + (b[i].y - p.y) * t })) as Quad;
 
@@ -173,7 +186,7 @@ function syncControls() {
   $('#styleSimple').classList.toggle('active', simple);
   $('#stylePrecision').classList.toggle('active', !simple);
   $('#styleDesc').textContent = simple
-    ? 'Take a picture, then drag a box over the page.'
+    ? 'Outlines the page as a straight box. Press Space, adjust the box if needed, Enter.'
     : 'Finds the page and captures by itself; fix corners or snap edges straight after.';
   const auto = $<HTMLInputElement>('#autoChk');
   auto.disabled = simple;
@@ -427,7 +440,7 @@ cameraSel.addEventListener('change', async () => {
 /* ------------------------------------------------------------------ */
 
 function canDetect() {
-  return settings.cropStyle === 'precision' && state.cvLoaded && camera.ready && state.view === 'live' && state.mode !== 'area' && !anyPanelOpen() && !state.busy && !live.capturing;
+  return state.cvLoaded && camera.ready && state.view === 'live' && state.mode !== 'area' && !anyPanelOpen() && !state.busy && !live.capturing;
 }
 
 interface DetectResult {
@@ -455,7 +468,8 @@ async function detectTick(now: number) {
 function handleDetection(res: DetectResult | null, w: number, h: number) {
   const now = performance.now();
   if (res) {
-    const q = res.corners.map((p) => ({ x: p.x / w, y: p.y / h })) as Quad;
+    const found = res.corners.map((p) => ({ x: p.x / w, y: p.y / h })) as Quad;
+    const q = settings.cropStyle === 'precision' ? found : upright(found);
     live.raw = q;
     live.lastSeen = now;
     live.stats = { clipped: res.clipped, brightness: res.brightness, area: res.area };
@@ -483,7 +497,7 @@ function handleDetection(res: DetectResult | null, w: number, h: number) {
     }
   }
 
-  live.progress = live.quad && live.armed && settings.autoCapture ? clamp((now - live.stableSince) / HOLD_MS, 0, 1) : 0;
+  live.progress = live.quad && live.armed && settings.autoCapture && settings.cropStyle === 'precision' ? clamp((now - live.stableSince) / HOLD_MS, 0, 1) : 0;
   if (live.progress >= 1) capture(false);
 }
 
@@ -501,7 +515,9 @@ function updateHint() {
   } else if (settings.cropStyle !== 'precision') {
     msg = state.mode === 'multi' && state.pages.length
       ? `${state.pages.length} page${state.pages.length > 1 ? 's' : ''} — Space for the next one, Enter to finish`
-      : 'Hold the page up and press Space — then drag a box over it';
+      : live.quad
+        ? 'Page found — press Space to capture'
+        : 'Hold the page up and press Space';
   } else if (!live.armed) {
     msg = state.mode === 'multi' ? `Page ${state.pages.length} captured ✓ — swap in the next page` : 'Captured ✓';
   } else if (!live.quad) {
@@ -674,15 +690,18 @@ async function captureSimple() {
   live.capturing = true;
   doFlash();
   try {
+    const q = live.raw ?? live.quad; // upright page box from the live outline, if any
     const shot = await burst(null, FULL_NORM);
-    const page = newPage(shot.img, shot.corners, settings.filter, settings.ink);
+    const W = shot.img.width, H = shot.img.height;
+    const corners = q ? (q.map((p) => ({ x: p.x * W, y: p.y * H })) as Quad) : shot.corners;
+    const page = newPage(shot.img, corners, settings.filter, settings.ink);
     if (state.mode === 'multi') {
       addMultiPage(page);
       openReview(page, 'multi');
-      openCrop({ fresh: true, autoReturn: true });
+      openCrop({ fresh: !q, autoReturn: true, fromCapture: true });
     } else {
       openReview(page, 'single');
-      openCrop({ fresh: true });
+      openCrop({ fresh: !q, fromCapture: true });
     }
   } finally {
     live.capturing = false;
@@ -1168,6 +1187,8 @@ const cropUI = {
   fresh: false,
   /** Return to scanning once the crop is applied (Simple + multi-page). */
   autoReturn: false,
+  /** Opened straight after a Simple capture: Esc throws the capture away. */
+  fromCapture: false,
   drag: null as null | { kind: 'new' | 'move' | 'corner' | 'edge'; idx: number; start: Pt; orig: Box },
 };
 
@@ -1189,8 +1210,8 @@ function updateCropTip() {
   $('#cropCornersBtn').classList.toggle('active', !box);
   $('#cropTipText').innerHTML = box
     ? cropUI.fresh
-      ? 'Drag a box over the page · <kbd>Enter</kbd> apply · <kbd>Esc</kbd> keep whole photo'
-      : 'Drag edges/corners to adjust, or drag outside to redraw · <kbd>Enter</kbd> apply'
+      ? `Drag a box over the page · <kbd>Enter</kbd> apply · <kbd>Esc</kbd> ${cropUI.fromCapture ? 'cancel' : 'keep whole photo'}`
+      : `Drag edges/corners to adjust, or drag outside to redraw · <kbd>Enter</kbd> apply${cropUI.fromCapture ? ' · <kbd>Esc</kbd> cancel' : ''}`
     : 'Drag corners freely · drag an edge’s middle dot to snap that side straight · <kbd>Enter</kbd> apply';
 }
 
@@ -1198,7 +1219,7 @@ $('#cropBoxBtn').addEventListener('click', () => setCropMode('box'));
 $('#cropCornersBtn').addEventListener('click', () => setCropMode('corners'));
 
 /** Open the crop editor. fresh: start with no box (Simple capture). */
-function openCrop(opts: { fresh?: boolean; autoReturn?: boolean } = {}) {
+function openCrop(opts: { fresh?: boolean; autoReturn?: boolean; fromCapture?: boolean } = {}) {
   const page = review.page;
   if (!page || review.editing) return;
   review.editing = true;
@@ -1206,6 +1227,7 @@ function openCrop(opts: { fresh?: boolean; autoReturn?: boolean } = {}) {
   const wholePhoto = (cb.x1 - cb.x0) * (cb.y1 - cb.y0) >= page.source.width * page.source.height * 0.97;
   cropUI.fresh = !!opts.fresh || (wholePhoto && settings.cropStyle !== 'precision');
   cropUI.autoReturn = !!opts.autoReturn;
+  cropUI.fromCapture = !!opts.fromCapture;
   review.editCorners = page.corners.map((p) => ({ ...p })) as Quad;
   if (review.srcFor !== page || !review.srcCanvas) {
     const c = document.createElement('canvas');
@@ -1238,6 +1260,7 @@ function closeCrop(apply: boolean) {
     }
   }
   const autoReturn = cropUI.autoReturn;
+  cropUI.fromCapture = false;
   cropUI.fresh = false;
   cropUI.autoReturn = false;
   cropUI.drag = null;
@@ -1261,6 +1284,25 @@ function closeCrop(apply: boolean) {
     return;
   }
   refreshReview();
+}
+
+/** Esc right after a Simple capture: drop the capture and go straight back to the camera. */
+function abandonCapture() {
+  const page = review.page;
+  const multi = review.kind === 'multi';
+  review.editing = false;
+  cropUI.fromCapture = false;
+  cropUI.autoReturn = false;
+  cropUI.fresh = false;
+  cropUI.drag = null;
+  cornerCanvas.classList.add('hidden');
+  reviewCanvas.classList.remove('hidden');
+  cornersBtn.innerHTML = 'Crop <kbd>C</kbd>';
+  $('#cornerTip').classList.add('hidden');
+  const i = page ? state.pages.indexOf(page) : -1;
+  closeReview();
+  if (multi && i >= 0) deletePage(i);
+  rearm(true);
 }
 
 /** Keyboard / button entry point (kept name): open, or apply/cancel when open. */
@@ -1700,7 +1742,7 @@ document.addEventListener('keydown', (e) => {
 
   if (state.view === 'review') {
     if (review.editing) {
-      if (k === 'Escape') toggleCorners(true);
+      if (k === 'Escape') (cropUI.fromCapture ? abandonCapture() : toggleCorners(true));
       else if (k === 'Enter' || lower === 'c') toggleCorners();
       else if (lower === 'm') setCropMode(cropUI.mode === 'box' ? 'corners' : 'box');
       return;

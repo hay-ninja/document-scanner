@@ -20,7 +20,7 @@ npm start
 
 ## Capture styles (Capture card)
 
-- **Simple** (default): there's no auto-detection. Press `Space` to take the picture, then drag a box over the page and press `Enter`.
+- **Simple** (default): the page is outlined live as a straight upright box (no auto-capture). Press `Space`: the crop opens with that box already fitted. Adjust it or draw a new one, then `Enter`. `Esc` cancels the capture.
   In multi-page mode it goes straight back to scanning after each crop.
 - **Precision**: finds the page and auto-captures with perspective correction. Fix it afterwards with free corners or edge snapping.
 
